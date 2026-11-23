@@ -15,18 +15,29 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     steps:
       - name: Feed letoltese es ellenorzese
         run: |
           mkdir -p site
-          curl -fsSL -A "Mozilla/5.0 (RUBOLD feed sync)" "https://www.rubold.hu/collections/all?view=arukereso" -o site/arukereso.xml
+          curl -fsSL --retry 3 --retry-all-errors --retry-delay 10 \
+            -A "Mozilla/5.0 (RUBOLD feed sync)" \
+            "https://www.rubold.hu/collections/all?view=arukereso" -o site/arukereso.xml
           python3 -c "import xml.dom.minidom; xml.dom.minidom.parse('site/arukereso.xml')"
           grep -q "<Product>" site/arukereso.xml
-          touch site/.nojekyll
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+      # A GitHub artifact-API-ja neha nem latja azonnal a frissen feltoltott
+      # artifactot ("No artifacts named github-pages were found").
+      # Ilyenkor varunk, es egyszer ujraprobaljuk a telepitest.
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - name: Varakozas ujraprobalas elott
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 45
+      - id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
