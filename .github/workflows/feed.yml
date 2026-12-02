@@ -32,19 +32,22 @@ jobs:
         run: |
           mkdir -p site
           code=$(curl -sSL --retry 2 --retry-delay 10 \
-            -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 RUBOLD-feed-sync" \
-            -H "Accept: application/xml,text/xml;q=0.9,*/*;q=0.8" \
-            -H "Accept-Language: hu-HU,hu;q=0.9" \
+            -A "Mozilla/5.0 (RUBOLD feed sync)" \
             -w '%{http_code}' -o site/arukereso.xml "$FEED_SRC" || true)
           echo "HTTP: $code"
-          if [ "$code" != "200" ]; then
-            echo "::warning::A Shopify ${code} valaszt adott (valoszinuleg IP-tiltas). A legutobbi feed marad kint."
+          # Blokk: 403, vagy 200 de feed helyett HTML (bot-ellenorzo oldal).
+          if [ "$code" != "200" ] || { ! grep -q "<Product>" site/arukereso.xml && grep -qi "<html" site/arukereso.xml; }; then
+            echo "::warning::A Shopify nem a feedet adta (HTTP ${code}, valoszinuleg bot-vedelem). A legutobbi feed marad kint."
+            head -c 400 site/arukereso.xml 2>/dev/null; echo
             echo "ok=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Ez mar valodi hiba: a Shopify valaszolt, de a feed tartalma rossz.
-          python3 -c "import xml.dom.minidom; xml.dom.minidom.parse('site/arukereso.xml')"
-          grep -q "<Product>" site/arukereso.xml
+          # Ez mar valodi hiba: a Shopify a feedet adta, de a tartalma rossz.
+          if ! python3 -c "import xml.dom.minidom; xml.dom.minidom.parse('site/arukereso.xml')" || ! grep -q "<Product>" site/arukereso.xml; then
+            echo "::error::Hibas feed-tartalom. A valasz eleje:"
+            head -c 600 site/arukereso.xml; echo
+            exit 1
+          fi
           echo "Termekek szama: $(grep -c '<Product>' site/arukereso.xml)"
           echo "ok=true" >> "$GITHUB_OUTPUT"
 
